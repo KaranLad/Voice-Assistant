@@ -1,9 +1,7 @@
 import type { CreateTasksResponse, Task, TaskStatus, TranscribeResponse } from "../types";
 
-// Only the backend URL lives in frontend config. Never put API keys here.
-const API_BASE = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8000"
-).replace(/\/+$/, "");
+// Use same-origin API paths in development (through Vite's proxy) and production.
+const API_BASE = "";
 
 async function parseError(response: Response): Promise<string> {
   try {
