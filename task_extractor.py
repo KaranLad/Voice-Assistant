@@ -140,7 +140,7 @@ def _parse_relative_date(text: str, today: datetime.date) -> str | None:
 
     # Resolve English weekdays to the next occurrence (today if it is that day).
     weekday_match = re.search(
-        rf"\\b(?:(this|next|coming)\\s+)?({WEEKDAY_NAMES})\\b", t
+        rf"\b(?:(this|next|coming)\s+)?({WEEKDAY_NAMES})\b", t
     )
     if weekday_match:
         modifier, weekday_name = weekday_match.groups()
@@ -286,7 +286,7 @@ def _extract_task_name(text: str) -> str | None:
     # Remove weekday date phrases from the task title, including "on Friday"
     # and "on next Friday".
     name = re.sub(
-        rf"\\b(?:(?:on|for|by)\\s+)?(?:(?:this|next|coming)\\s+)?(?:{WEEKDAY_NAMES})\\b",
+        rf"\b(?:(?:on|for|by)\s+)?(?:(?:this|next|coming)\s+)?(?:{WEEKDAY_NAMES})\b",
         " ",
         name,
         flags=re.IGNORECASE,
