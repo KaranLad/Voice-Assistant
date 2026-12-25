@@ -1,0 +1,32 @@
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+
+# Generated files
+recordings/
+outputs/
+data/
+*.wav
+*.mp3
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Generated transcripts
+transcripts/
