@@ -22,6 +22,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 # Load local .env for development (Render provides real env vars in production).
 try:
@@ -52,19 +54,14 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB
 
 app = FastAPI(title="Voice Assistant API", version="0.2.0")
 
-# Allow local dev frontends and the deployed frontend (set FRONTEND_ORIGIN on Render).
-_default_origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:4173",
-    "http://127.0.0.1:4173",
-]
-_frontend_origin = (os.environ.get("FRONTEND_ORIGIN") or "").strip().rstrip("/")
-_allow_origins = _default_origins + ([_frontend_origin] if _frontend_origin else [])
-
+# CORS is only needed for the separate local Vite dev server.
+# In production, FastAPI serves the frontend and API from the same origin.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_allow_origins,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -192,3 +189,33 @@ def extract_and_create(payload: CreateTasksRequest) -> CreateTasksOut:
         error=result.get("error"),
         task_json=source_file,
     )
+
+# Serve the production Vite build from this same origin.
+FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
+ASSETS_DIR = FRONTEND_DIST / "assets"
+
+# Mount Vite's generated assets before the SPA fallback route.
+if ASSETS_DIR.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_frontend(full_path: str):
+    # Unknown API endpoints must remain API 404s, never return index.html.
+    if full_path == "api" or full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="API endpoint not found")
+
+    frontend_root = FRONTEND_DIST.resolve()
+    requested_path = (frontend_root / full_path).resolve()
+    if not requested_path.is_relative_to(frontend_root):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    if requested_path.is_file():
+        return FileResponse(requested_path)
+
+    index_file = frontend_root / "index.html"
+    if index_file.is_file():
+        return FileResponse(index_file)
+
+    raise HTTPException(status_code=404, detail="Frontend build not found")
+
