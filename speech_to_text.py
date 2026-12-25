@@ -246,6 +246,8 @@ def _get_gemini_client():
     """Create Gemini client. Requires GEMINI_API_KEY/GOOGLE_API_KEY and google-genai package."""
     _load_dotenv_if_present()
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    # Log only whether a key is available; never print or expose the secret value.
+    print(f"[Gemini Config] API key available: {bool(api_key)}", flush=True)
     if not api_key:
         raise RuntimeError(
             "Missing Gemini API key. Set GEMINI_API_KEY (or GOOGLE_API_KEY) in your environment or .env file."
