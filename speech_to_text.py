@@ -254,11 +254,16 @@ def _get_gemini_client():
         )
     try:
         from google import genai  # type: ignore
+        from google.genai import types  # type: ignore
     except Exception as e:
         raise RuntimeError(
             "google-genai package is not installed. Install dependencies: pip install -r requirements.txt"
         ) from e
-    return genai.Client(api_key=api_key)
+    # Gemini Transcribe 1 is served on the v1beta GenerateContent endpoint.
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(api_version="v1beta"),
+    )
 
 
 def _transcribe_with_gemini(audio_path: Path, *, model: str, language_hint: str | None = None) -> str:
@@ -287,13 +292,49 @@ def _transcribe_with_gemini(audio_path: Path, *, model: str, language_hint: str 
         "If there is no clear speech, return an empty string."
     )
 
+    from google.genai import types
+
+    # Use the model's dedicated transcription configuration. When language is
+    # "auto", omit language_codes so Gemini can detect the spoken language.
+    language_codes = {
+        "en": ["en-IN"],
+        "english": ["en-IN"],
+        "hi": ["hi-IN"],
+        "hindi": ["hi-IN"],
+        "gu": ["gu-IN"],
+        "gujarati": ["gu-IN"],
+    }.get(lang)
+
+    transcription_options: dict[str, Any] = {"mode": "VERBATIM"}
+    if language_codes:
+        transcription_options["language_codes"] = language_codes
+
     # Upload audio for reliable multimodal transcription.
     uploaded = client.files.upload(file=str(audio_path))
     response = client.models.generate_content(
         model=model,
         contents=[prompt, uploaded],
+        config=types.GenerateContentConfig(
+            audio_transcription_config=types.AudioTranscriptionConfig(
+                **transcription_options
+            )
+        ),
     )
+
+    # Prefer the standard text response, then fall back to transcription parts
+    # for SDK response shapes that expose text on the audio_transcription field.
     text = getattr(response, "text", None) or ""
+    if not text:
+        extracted_parts = []
+        for part in getattr(response, "parts", None) or []:
+            part_text = getattr(part, "text", None)
+            if not part_text:
+                audio_transcription = getattr(part, "audio_transcription", None)
+                part_text = getattr(audio_transcription, "text", None)
+            if part_text:
+                extracted_parts.append(part_text)
+        text = "".join(extracted_parts)
+
     return _clean_text(text)
 
 
