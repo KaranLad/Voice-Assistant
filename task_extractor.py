@@ -22,6 +22,17 @@ OUTPUTS_DIR = Path(__file__).resolve().parent / "outputs"
 GUJ_DIGITS = str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789")
 DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
+WEEKDAY_MAP = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
+WEEKDAY_NAMES = "|".join(WEEKDAY_MAP)
+
 PRIORITY_MAP = {
     "high": "high",
     "urgent": "high",
@@ -126,6 +137,19 @@ def _parse_relative_date(text: str, today: datetime.date) -> str | None:
         return (today + timedelta(days=1)).isoformat()
     if any(_has_token(t, w) for w in ["aaje", "aaj", "today", "આજે"]):
         return today.isoformat()
+
+    # Resolve English weekdays to the next occurrence (today if it is that day).
+    weekday_match = re.search(
+        rf"\\b(?:(this|next|coming)\\s+)?({WEEKDAY_NAMES})\\b", t
+    )
+    if weekday_match:
+        modifier, weekday_name = weekday_match.groups()
+        target_weekday = WEEKDAY_MAP[weekday_name]
+        days_ahead = (target_weekday - today.weekday()) % 7
+        if modifier == "next" and days_ahead == 0:
+            days_ahead = 7
+        return (today + timedelta(days=days_ahead)).isoformat()
+
     return None
 
 
@@ -216,7 +240,7 @@ def _looks_like_task(text: str) -> bool:
 
     strong_command_cues = [
         "task banavo", "task banav", "task banao", "task create", "create task",
-        "add task", "make a task", "set a task", "task add",
+        "add task", "add a task", "create a task", "make a task", "set a task", "task add",
         "remind me to", "reminder to", "todo", "to-do",
         "ask to", "please", "can you", "could you", "i want to", "i need to",
         "બનાવો", "બનાવ", "યાદ કરાવ", "યાદ અપાવ", "કરી લેવું", "કરવાનું",
@@ -258,6 +282,15 @@ def _extract_task_name(text: str) -> str | None:
     ]
     for p in patterns:
         name = re.sub(p, " ", name, flags=re.IGNORECASE)
+
+    # Remove weekday date phrases from the task title, including "on Friday"
+    # and "on next Friday".
+    name = re.sub(
+        rf"\\b(?:(?:on|for|by)\\s+)?(?:(?:this|next|coming)\\s+)?(?:{WEEKDAY_NAMES})\\b",
+        " ",
+        name,
+        flags=re.IGNORECASE,
+    )
 
     # Remove date/time phrases.
     name = re.sub(r"(?<!\d)\d{1,2}:\d{2}\s*(am|pm)?(?!\w)", " ", name, flags=re.IGNORECASE)
@@ -423,6 +456,7 @@ Schema:
 Rules:
 - Input may be English, Hindi, Gujarati, or mixed.
 - Resolve relative dates using today={today.isoformat()}.
+- Resolve Monday through Sunday to the next occurrence; "next <weekday>" means the following occurrence if today is that weekday.
 - "tomorrow"/"કાલે"/"kal" means today+1 day.
 - "morning" means AM unless specified.
 - If no task found return {{"tasks":[],"error":"No task identified."}}
@@ -518,9 +552,10 @@ def extract_tasks(text: str, today: datetime.date | None = None, use_llm: bool |
 
     if use_llm:
         llm_result = _extract_with_ollama(text, today=today)
-        if llm_result is not None:
+        if llm_result is not None and llm_result.get("tasks"):
             return llm_result
-        # None means unavailable/timeout -> fallback to rules
+        # If Ollama is unavailable OR returns no tasks, use deterministic rules
+        # as a fallback so clear commands are not lost to an empty LLM result.
 
     return _extract_with_rules(text, today=today)
 
